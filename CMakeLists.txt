@@ -21,7 +21,17 @@ else()
 endif()
 
 find_package(CUDAToolkit REQUIRED)
+find_package(Threads REQUIRED)
 
+# The Stage 1/2A executables link TensorRT; the current server does not. Off by
+# default on Jetson so a deployment build needs only CUDA + cuBLAS.
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+    option(LLM_SERVER_TRT_TARGETS "Build the TensorRT-based runtime/batch_runtime" OFF)
+else()
+    option(LLM_SERVER_TRT_TARGETS "Build the TensorRT-based runtime/batch_runtime" ON)
+endif()
+
+if(LLM_SERVER_TRT_TARGETS)
 # ── runtime: single-request engine (Stage 1) ─────────────────────────────────
 add_executable(runtime
     src/runtime.cpp
@@ -49,6 +59,7 @@ target_link_libraries(batch_runtime
     CUDA::cudart
     CUDA::cublas
 )
+endif()  # LLM_SERVER_TRT_TARGETS
 
 # ── paged_runtime: continuous batching on the paged cache (Stage 2B) ─────────
 # No TensorRT: the forward pass is decode_layer.h + our kernels.
@@ -71,9 +82,7 @@ target_compile_options(serve PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda>)
 target_include_directories(serve PRIVATE
     ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/kernels)
-target_link_libraries(serve CUDA::cudart CUDA::cublas)
-find_package(Threads REQUIRED)
-target_link_libraries(serve Threads::Threads)
+target_link_libraries(serve CUDA::cudart CUDA::cublas Threads::Threads)
 
 # ── serve_chunked: chunked prefill over the varlen kernel (S3.4) ──────────────
 add_executable(serve_chunked

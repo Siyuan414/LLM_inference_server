@@ -74,11 +74,22 @@ struct Seq {
 };
 
 int main(int argc, char** argv) {
+    // Line-buffered even when stdout is a file or pipe (systemd journal, nohup):
+    // otherwise the startup banner sits in a 4 KB buffer and is lost on kill.
+    setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string wdir = "weights", tok_path = "onnx/tokenizer.json",
                 cfg_path = "onnx/config.json",
                 model_name = "llama-3.2-1b-instruct";
+#if defined(__aarch64__)
+    // Jetson Orin: 8 GB shared by CPU and GPU. Smaller batch, KV pool and
+    // per-step token budget leave headroom for the OS and the CUDA context;
+    // every one is still overridable on the command line.
+    int    port = 8080, block_size = 16, max_batch = 16, max_seq = 2048;
+    int    max_batched_tokens = 256, max_chunk = 256;
+#else
     int    port = 8080, block_size = 16, max_batch = 64, max_seq = 2048;
     int    max_batched_tokens = 512, max_chunk = 512;
+#endif
     // How many WAITING requests may become RUNNING in one step. Separate knob
     // from the token budget, and measurement showed why they must be separate:
     // a large budget admits many prompts at once, so nearly all in-flight
@@ -87,7 +98,12 @@ int main(int argc, char** argv) {
     // requests). Capping admissions staggers prefill completions instead.
     // 0 = unlimited.
     int    max_admits_per_step = 0;
+#if defined(__aarch64__)
+    double kv_budget_mb = 512;     // 16 seqs x 2048 ctx = 1 GB at 1B; 512 MB
+                                   // holds ~16 x 1000 tokens, preempts past it
+#else
     double kv_budget_mb = 1024;
+#endif
     // ── S5 speculative decoding: off unless --spec-k > 0 ──
     std::string draft_wdir, draft_cfg_path;
     int spec_k = 0;

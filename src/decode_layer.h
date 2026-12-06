@@ -34,6 +34,8 @@
 #include "weights.h"
 #include "layer_kernels.cuh"
 #include "paged_attention.cuh"
+#include "int4_gemm.cuh"
+static_assert(kInt4Group == w4::kGroup, "weights.h and int4_gemm.cuh disagree on the group size");
 
 #include <cublas_v2.h>
 #include <cuda_fp16.h>
@@ -145,6 +147,54 @@ inline void gemm(cublasHandle_t blas, const __half* W, const __half* x,
         throw std::runtime_error("cublasHgemm failed");
 }
 
+// ── Vocab projection: logits[V, B] = lm_head · h[H, B] ───────────────────────
+// Untied export: lm_head is [H, V] row-major = column-major [V, H], so OP_N
+// like every other projection. Tied: lm_head IS embed_tokens, [V, H] row-major
+// = column-major [H, V] with ld H, so OP_T gives the [V, H] operand without a
+// second copy of the table.
+inline void lm_head_gemm(cublasHandle_t blas, const Weights& w, const __half* h,
+                         __half* logits, int V, int H, int B) {
+    if (w.int4) {      // [V, H] int4, tied or not: the same kernel
+        cudaStream_t s;
+        cublasGetStream(blas, &s);
+        w4::gemm(w.lm_head_q.q, w.lm_head_q.sm, h, logits, V, H, B, s);
+        return;
+    }
+    if (!w.lm_head_tied) { gemm(blas, w.lm_head, h, logits, V, H, B); return; }
+    const __half one = __float2half(1.f), zero = __float2half(0.f);
+    const cublasStatus_t st = cublasHgemm(
+        blas, CUBLAS_OP_T, CUBLAS_OP_N,
+        V, B, H,
+        &one,  w.lm_head, H,
+               h, H,
+        &zero, logits, V);
+    if (st != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("cublasHgemm (tied lm_head) failed");
+}
+
+// ── Projection through a Linear: fp16 (cuBLAS) or int4 (int4_gemm.cuh) ──────
+// Same signature as the raw-pointer gemm above, so every call site reads
+// gemm(blas, w.q_proj, ...) whatever the weight format.
+inline void gemm(cublasHandle_t blas, const Linear& W, const __half* x,
+                 __half* y, int out, int in, int B) {
+    if (W.out != out || W.in != in)
+        throw std::runtime_error("gemm: Linear shape does not match the call");
+    if (W.is_int4()) {
+        cudaStream_t s;
+        cublasGetStream(blas, &s);       // same stream as the cuBLAS calls
+        w4::gemm(W.q, W.sm, x, y, out, in, B, s);
+    } else {
+        gemm(blas, W.w16, x, y, out, in, B);
+    }
+}
+
+// ── Token embedding: fp16 table or int4 table ───────────────────────────────
+inline void embed_tokens(const Weights& w, const int* ids, __half* x,
+                         int n, int hidden, cudaStream_t s) {
+    if (w.int4) w4::embed(w.embed_q.q, w.embed_q.sm, ids, x, n, hidden, s);
+    else        launch_embedding(w.embed_tokens, ids, x, n, hidden, s);
+}
+
 // ── One decoder layer, in place on x ─────────────────────────────────────────
 inline void forward_layer(const ModelConfig& cfg, const LayerWeights& w,
                           cublasHandle_t blas, DecodeScratch& s,
@@ -221,7 +271,7 @@ inline void forward_decode(const ModelConfig& cfg, const Weights& weights,
     const size_t pool_per_layer = (size_t)num_blocks * cfg.num_kv_heads
                                 * block_size * cfg.head_dim;
 
-    launch_embedding(weights.embed_tokens, d_token_ids, x, B, cfg.hidden_dim, stream);
+    embed_tokens(weights, d_token_ids, x, B, cfg.hidden_dim, stream);
     for (int layer = 0; layer < cfg.num_layers; ++layer) {
         const LayerWeights& w = weights.layers[layer];
         const size_t layer_offset = (size_t)layer * pool_per_layer;
@@ -231,5 +281,5 @@ inline void forward_decode(const ModelConfig& cfg, const Weights& weights,
                       B, block_size, max_blocks, max_len, stream);
     }
     launch_rmsnorm(x, weights.final_norm, s.h, B, cfg.hidden_dim, cfg.rms_eps, stream);
-    gemm(blas, weights.lm_head, s.h, logits, cfg.vocab_size, cfg.hidden_dim, B);            
+    lm_head_gemm(blas, weights, s.h, logits, cfg.vocab_size, cfg.hidden_dim, B);
 }

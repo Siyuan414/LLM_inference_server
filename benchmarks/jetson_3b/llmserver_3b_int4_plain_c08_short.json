@@ -1,0 +1,16 @@
+{
+  "name": "llmserver_3b_int4_plain_c08_short",
+  "url": "http://jetson:8080/v1/completions",
+  "requests": 48,
+  "failed": 0,
+  "concurrency": 8,
+  "max_tokens": 128,
+  "prompt_tokens": 0,
+  "tokens": 6144,
+  "wall_s": 35.81529409997165,
+  "throughput_tok_s": 171.54682529899603,
+  "ttft_p50_ms": 373.15239990130067,
+  "ttft_p95_ms": 404.678100021556,
+  "tpot_p50_ms": 44.079912597254854,
+  "tpot_mean_ms": 44.04907393375573
+}

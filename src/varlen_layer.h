@@ -183,7 +183,7 @@ inline void forward_varlen(const ModelConfig& cfg, const Weights& weights,
     const size_t pool_per_layer = (size_t)num_blocks * cfg.num_kv_heads
                                 * block_size * cfg.head_dim;
 
-    launch_embedding(weights.embed_tokens, d_token_ids, x,
+    embed_tokens(weights, d_token_ids, x,
                      total_q, cfg.hidden_dim, stream);
 
     for (int layer = 0; layer < cfg.num_layers; ++layer) {
@@ -200,6 +200,6 @@ inline void forward_varlen(const ModelConfig& cfg, const Weights& weights,
     launch_rmsnorm(x, weights.final_norm, s.h, total_q, cfg.hidden_dim,
                    cfg.rms_eps, stream);
     launch_gather_rows(s.h, d_out_rows, s.h_last, n_out, cfg.hidden_dim, stream);
-    gemm(blas, weights.lm_head, s.h_last, logits,
+    lm_head_gemm(blas, weights, s.h_last, logits,
          cfg.vocab_size, cfg.hidden_dim, n_out);
 }

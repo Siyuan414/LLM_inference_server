@@ -1,0 +1,19 @@
+[Unit]
+Description=llm_server (serve_chunked) on Jetson
+After=network-online.target nvpmodel.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+# '+' runs with full privileges even though the service runs as @USER@.
+# jetson_clocks does not persist across reboots, so apply it on every start.
+ExecStartPre=+-/usr/bin/jetson_clocks
+# run.sh reads @DIR@/server.env for PORT, KV_MB, ...
+ExecStart=@DIR@/run.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

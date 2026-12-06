@@ -123,10 +123,22 @@ token of a sequence whose chunk finished its prompt gets logits.
 | `paged_attention_varlen.cuh` | `(Hq, total_q)` | **current.** Mask is a loop bound (`n_keys = q_pos[g] + 1`); `lens[]` doesn't exist |
 | `paged_attention.cuh` | `(Hq, B)` | Stage 2B decode-only. Still the **oracle** for the varlen tests |
 | `layer_kernels.cuh` | varies | rmsnorm (warp shuffle), rope (`i` pairs with `i + D/2`), silu_mul, embedding, residual_add |
+| `int4_gemm.cuh` | `(m-groups x K splits)` warps | **S6.** INT4 g32 weight-only GEMM + embedding gather. Weights stored in mma.sync A-fragment order (`w4::locate`), decoded in registers (fp16 magic number + one HFMA2), never in shared memory. Split-K for small matrices, 64-column slices for B > 64 |
 | `batched_pick.cuh` | — | `cub::DeviceSegmentedReduce::ArgMax`, one launch for B sequences |
 | `sampling.cuh` | — | temperature / top-k / top-p on device. **Unused by `serve_chunked`**, which is greedy |
 | `kv_scatter.cuh` | — | Stage 2A fixed-slot scatter. Historical |
 | `_paged_attention_ref.cuh` | — | the original version, kept aside when the kernel was rewritten by hand |
+
+`int4_gemm.cuh` is used only when the weights directory holds an INT4
+export (`layer00.q_proj.q4.bin` present; `weights.h` decides). Every
+projection goes through `gemm(blas, const Linear&, ...)` in `decode_layer.h`,
+which dispatches to cuBLAS (fp16) or `w4::gemm` (INT4); `lm_head_gemm` and
+`embed_tokens` do the same for the tied embedding table. The format, the
+search that picks each group's (scale, min), and why the first
+shared-memory design was too slow on Orin are documented at the top of the
+kernel and in `tools/export_weights.py`. `tools/test_int4_gemm.cu` checks it
+against an fp64 reference; `tools/check_int4_pack.py` checks that the
+exporter and `w4::locate` agree on the layout.
 
 The leading underscore on `_paged_attention_ref.cuh` marks it as "moved aside,
 not built".
@@ -231,7 +243,11 @@ cmake -B build && cmake --build build -j
 
 Five targets. The CUDA architecture is set in `CMakeLists.txt` by platform:
 `sm_120` for the RTX 5070 Ti (Blackwell), `sm_87` for Jetson Orin. TensorRT
-include and library paths switch on `CMAKE_SYSTEM_PROCESSOR` too.
+include and library paths switch on `CMAKE_SYSTEM_PROCESSOR` too. The two
+TensorRT targets (`runtime`, `batch_runtime`) sit behind
+`-DLLM_SERVER_TRT_TARGETS=ON|OFF`, default OFF on aarch64. The Jetson
+deployment bundle has its own serve_chunked-only CMakeLists in `deploy/jetson/`,
+assembled by `tools/package_jetson.py`.
 
 The standalone tests aren't CMake targets — they compile directly:
 

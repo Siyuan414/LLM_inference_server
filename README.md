@@ -93,6 +93,26 @@ python tools/verify_logits.py --model <hf_model_dir> # 5/5 top-1, cosine 1.0000
 python tools/bench.py                                # perf sweep
 ```
 
+## Jetson Orin Nano
+
+```bash
+python tools/export_weights.py --model <Llama-3.2-3B-Instruct> --out w3 --int4
+python tools/export_weights.py --model <Llama-3.2-1B-Instruct> --out w1 --int4
+python tools/package_jetson.py --add llama-3.2-3b-int4 w3 <3B dir>                                --add llama-3.2-1b-int4 w1 <1B dir>   # -> jetson_deployment/
+rsync -avP jetson_deployment/ <user>@<jetson>:~/llm_server/
+# on the Jetson:
+sudo ./setup_jetson.sh --headless --zram 4 && ./build.sh && ./run.sh
+```
+
+Llama-3.2-3B-Instruct in INT4 (group 32, 2.0 GB) with the 1B INT4 as a
+speculative draft, on an 8 GB Orin Nano. The INT4 kernel
+([kernels/int4_gemm.cuh](kernels/int4_gemm.cuh)) decodes weights in registers
+straight into tensor-core fragments; perplexity is within 1% of llama.cpp's
+Q4_K_M at the same size. Single-user decode is 26 ms/token, 1.7x llama.cpp on
+the same board. Steps and memory budget:
+[deploy/jetson/README.md](deploy/jetson/README.md); results and the llama.cpp
+comparison: [benchmarks/JETSON_3B.md](benchmarks/JETSON_3B.md).
+
 ## Layout
 
 ```

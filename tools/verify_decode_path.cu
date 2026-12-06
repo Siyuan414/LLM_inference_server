@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
         CK(cudaMemcpy(d_lens, &len,       sizeof(int), cudaMemcpyHostToDevice));
         CK(cudaMemcpy(d_pos,  &t,         sizeof(int), cudaMemcpyHostToDevice));
 
-        launch_embedding(weights.embed_tokens, d_ids, x, 1, H, 0);
+        embed_tokens(weights, d_ids, x, 1, H, 0);
 
         for (int l = 0; l < cfg.num_layers; ++l) {
             forward_layer(cfg, weights.layers[l], blas, scratch, x,
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
     }
 
     launch_rmsnorm(x, weights.final_norm, scratch.h, 1, H, cfg.rms_eps, 0);
-    gemm(blas, weights.lm_head, scratch.h, logits, cfg.vocab_size, H, 1);
+    lm_head_gemm(blas, weights, scratch.h, logits, cfg.vocab_size, H, 1);
     CK(cudaDeviceSynchronize());
 
     // ── Compare ──────────────────────────────────────────────────────────────

@@ -1,0 +1,16 @@
+{
+  "name": "c16_short",
+  "url": "http://jetson:8080/v1/completions",
+  "requests": 64,
+  "failed": 0,
+  "concurrency": 16,
+  "max_tokens": 128,
+  "prompt_tokens": 0,
+  "tokens": 8192,
+  "wall_s": 18.851984599838033,
+  "throughput_tok_s": 434.5431090618641,
+  "ttft_p50_ms": 192.89620011113584,
+  "ttft_p95_ms": 219.11539998836815,
+  "tpot_p50_ms": 35.551976377701784,
+  "tpot_mean_ms": 35.53330537629443
+}

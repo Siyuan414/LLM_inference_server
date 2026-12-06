@@ -6,6 +6,8 @@ weights*/
 onnx*/
 reference*/
 engine*/
+# Assembled by tools/package_jetson.py (copied sources + 2.5 GB of weights)
+jetson_deployment/
 
 *.trt
 *.onnx

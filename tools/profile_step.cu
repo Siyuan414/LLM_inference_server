@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
     // One instrumented step, matching forward_varlen's structure.
     auto step = [&] {
         t_elem.start();
-        launch_embedding(weights.embed_tokens, d_ids, x, total_q, H, 0);
+        embed_tokens(weights, d_ids, x, total_q, H, 0);
         t_elem.stop();
 
         for (int layer = 0; layer < cfg.num_layers; ++layer) {
@@ -200,7 +200,7 @@ int main(int argc, char** argv) {
         t_head.start();
         launch_rmsnorm(x, weights.final_norm, s.h, total_q, H, cfg.rms_eps, 0);
         launch_gather_rows(s.h, d_out, s.h_last, n_seqs, H, 0);
-        gemm(blas, weights.lm_head, s.h_last, logits, cfg.vocab_size, H, n_seqs);
+        lm_head_gemm(blas, weights, s.h_last, logits, cfg.vocab_size, H, n_seqs);
         t_head.stop();
     };
 

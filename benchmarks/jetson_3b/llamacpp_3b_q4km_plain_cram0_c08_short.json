@@ -1,0 +1,16 @@
+{
+  "name": "llamacpp_3b_q4km_plain_cram0_c08_short",
+  "url": "http://jetson:8081/v1/completions",
+  "requests": 48,
+  "failed": 0,
+  "concurrency": 8,
+  "max_tokens": 128,
+  "prompt_tokens": 0,
+  "tokens": 6141,
+  "wall_s": 95.3984211999923,
+  "throughput_tok_s": 64.37213449398779,
+  "ttft_p50_ms": 387.5565999187529,
+  "ttft_p95_ms": 499.192199902609,
+  "tpot_p50_ms": 122.01617322825483,
+  "tpot_mean_ms": 122.44489249618411
+}
