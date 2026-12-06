@@ -33,7 +33,7 @@ server on the board at a time.
 | Prompts | "short" = ~8-token prompts; "256" = 256-token prompts |
 | llm_server | this repo, `deploy/jetson/run.sh` defaults: max batch 16, 1 GB KV pool, 256 tokens per step; draft K=2 |
 | llama.cpp | commit 571d0d540 (2026-07-18), CUDA build for sm_87, `llama-server -ngl 99 -np 16 -c 8192 --cache-ram 0` (why `--cache-ram 0`: see Memory) |
-| llama.cpp + draft | `--spec-type draft-simple -md Llama-3.2-1B-Instruct-Q4_K_M.gguf -ngld 99 -np 4 -c 2048` (4 slots: with 16 the board ran out of memory) |
+| llama.cpp + draft | the same plus `--spec-type draft-simple -md Llama-3.2-1B-Instruct-Q4_K_M.gguf -ngld 99` (without `--spec-type` this build loads the draft but never uses it) |
 
 TTFT includes ~100 ms of client overhead (Python `requests` on Windows, a new
 connection per request), the same for both servers. Measured with curl on the
@@ -80,36 +80,34 @@ Generated with `python benchmarks/jetson_3b/make_table.py`; raw JSON in
 
 | concurrent | prompt | llm_server INT4 + 1B draft | llm_server INT4 | llama.cpp Q4_K_M | llama.cpp Q4_K_M + 1B draft |
 |---:|---|---:|---:|---:|---:|
-| 1 | short | **26.2** | 33.2 | 44.4 | 54.5 |
-| 4 | short | **34.7** | 38.0 | 70.6 | 66.1 |
-| 8 | short | 54.1 | **44.1** | 122.0 | n/a |
-| 16 | short | 93.3 | 57.9 | **56.2** | n/a |
-| 1 | 256 | **33.1** | 39.6 | 44.6 | 56.3 |
-| 16 | 256 | 265.4 | 170.0 | **66.5** | n/a |
+| 1 | short | **26.2** | 33.2 | 44.4 | 55.8 |
+| 4 | short | **34.7** | 38.0 | 70.6 | 68.0 |
+| 8 | short | 54.1 | **44.1** | 122.0 | 110.5 |
+| 16 | short | 93.3 | 57.9 | **56.2** | 124.2 |
+| 1 | 256 | **33.1** | 39.6 | 44.6 | 55.4 |
+| 16 | 256 | 265.4 | 170.0 | **66.5** | 161.2 |
 
 #### Throughput, all requests (tok/s, higher is better)
 
 | concurrent | prompt | llm_server INT4 + 1B draft | llm_server INT4 | llama.cpp Q4_K_M | llama.cpp Q4_K_M + 1B draft |
 |---:|---|---:|---:|---:|---:|
 | 1 | short | **37** | 29 | 22 | 18 |
-| 4 | short | **109** | 102 | 56 | 54 |
-| 8 | short | 139 | **172** | 64 | n/a |
-| 16 | short | 158 | 255 | **268** | n/a |
+| 4 | short | **109** | 102 | 56 | 53 |
+| 8 | short | 139 | **172** | 64 | 68 |
+| 16 | short | 158 | 255 | **268** | 115 |
 | 1 | 256 | **23** | 21 | 22 | 17 |
-| 16 | 256 | 48 | 74 | **183** | n/a |
+| 16 | 256 | 48 | 74 | **183** | 86 |
 
-#### Time to first token, p50 (ms)
+#### Time to first token, p50 (ms, lower is better)
 
 | concurrent | prompt | llm_server INT4 + 1B draft | llm_server INT4 | llama.cpp Q4_K_M | llama.cpp Q4_K_M + 1B draft |
 |---:|---|---:|---:|---:|---:|
-| 1 | short | 188 | 156 | **90** | 141 |
-| 4 | short | 273 | 216 | **193** | 554 |
-| 8 | short | 491 | **373** | 388 | n/a |
-| 16 | short | 914 | 653 | **483** | n/a |
-| 1 | 256 | 1453 | 1085 | **269** | 390 |
-| 16 | 256 | 8054 | 5226 | **3133** | n/a |
-
-llama.cpp + draft ran with 4 slots, so it has no 8- or 16-user results.
+| 1 | short | 188 | 156 | **90** | 129 |
+| 4 | short | 273 | 216 | **193** | 583 |
+| 8 | short | 491 | **373** | 388 | 807 |
+| 16 | short | 914 | 653 | **483** | 1223 |
+| 1 | 256 | 1453 | 1085 | **269** | 361 |
+| 16 | 256 | 8054 | 5226 | 3133 | **2053** |
 
 ## Reading it
 
@@ -127,8 +125,9 @@ drafts 2 tokens and the 3B checks them in one pass. With 1 user that is
 1.27x (33.2 → 26.2 ms/token); with 4 users 1.10x; at 8 users and up the GPU
 is already busy and the extra draft work makes it slower (0.82x at 8, 0.62x
 at 16). So the draft is for low concurrency; `DRAFT_DIR=` turns it off.
-llama.cpp's draft mode made it slower even with 1 user (44.4 → 54.5
-ms/token), with 58% of drafted tokens accepted.
+llama.cpp's draft mode made it slower at every load: 44.4 → 55.8 ms/token
+with 1 user, and 268 → 115 tok/s with 16, with 45–58% of drafted tokens
+accepted (llama.cpp drafts 3 at a time by default).
 
 **llama.cpp is slow at 4–8 users** (70.6 and 122 ms/token, then 56 ms at 16).
 This held in all three runs. It may use a different matrix-multiply path for
@@ -153,7 +152,8 @@ That should bring prompt reading close to llama.cpp's.
 | llama.cpp, `--cache-ram 0` (4 tests) | 3,646 → 3,708 MB | 3,123 MB |
 | llama.cpp, defaults (16 x 256 only) | 3,558 → 5,160 MB | 1,537 MB |
 | llama.cpp, defaults + `-ub 128` (4 tests) | 3,584 → 6,347 MB | 302 MB (killed) |
-| llama.cpp + draft, 4 slots (3 tests) | 4,135 → 5,080 MB | 1,971 MB |
+| llama.cpp + draft, `--cache-ram 0` (6 tests) | 4,791 → 4,865 MB | 2,065 MB |
+| llama.cpp + draft, 4 slots, defaults (3 tests) | 4,135 → 5,080 MB | 1,971 MB |
 
 llm_server allocates its KV pool and buffers at startup and never grows.
 
@@ -161,10 +161,11 @@ llama-server keeps a prompt cache in RAM with a default limit of **8192 MiB**
 (`--cache-ram`), larger than the whole board. On a Jetson the CPU and GPU
 share that memory and there is no swap by default, so as the cache fills,
 the board runs out of memory. In these runs:
-- The first sweep (defaults, 16 slots) froze the board; the kernel's OOM killer
-  found llama-server at 6.1 GB.
+- The first sweep (defaults, 16 slots, draft loaded) froze the board; the
+  kernel's OOM killer found llama-server at 6.1 GB.
 - A later sweep was stopped by a watchdog at 302 MB free.
-- With `--cache-ram 0`, the same sweep stayed at 3.7 GB.
+- With `--cache-ram 0`, the same sweep stayed at 3.7 GB, and the draft setup
+  with 16 slots stayed at 4.9 GB.
 
 The llama.cpp numbers above all use `--cache-ram 0`. On an 8 GB Jetson,
 llama.cpp users should set it (or a small value) and enable zram swap.
@@ -188,4 +189,6 @@ Concurrency/requests per row: 1/8, 4/32, 8/48, 16/64; `--prompt-tokens 256`
 for the long-prompt rows. llama.cpp GGUFs: `convert_hf_to_gguf.py --outtype f16`
 on the same HF snapshot, then `llama-quantize ... Q4_K_M`.
 Raw files: `llamacpp_3b_q4km_plain_*` are default settings (prompt cache on);
-the table uses `llamacpp_3b_q4km_plain_cram0_*`.
+the table uses `llamacpp_3b_q4km_plain_cram0_*`. For the draft, the table uses
+`llamacpp_3b_q4km_spec16_*` (16 slots, cache off); `llamacpp_3b_q4km_spec_*` is an
+earlier 4-slot run.

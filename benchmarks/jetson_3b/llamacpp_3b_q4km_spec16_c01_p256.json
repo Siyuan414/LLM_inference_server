@@ -1,0 +1,16 @@
+{
+  "name": "llamacpp_3b_q4km_spec16_c01_p256",
+  "url": "http://jetson:8081/v1/completions",
+  "requests": 8,
+  "failed": 0,
+  "concurrency": 1,
+  "max_tokens": 128,
+  "prompt_tokens": 256,
+  "tokens": 1024,
+  "wall_s": 61.0648948000744,
+  "throughput_tok_s": 16.7690455105599,
+  "ttft_p50_ms": 360.5261999182403,
+  "ttft_p95_ms": 387.39910000003874,
+  "tpot_p50_ms": 55.429755117905536,
+  "tpot_mean_ms": 57.210561417191705
+}
